@@ -20,6 +20,7 @@ model User {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @default(now()) @updatedAt
   timeZone   Int      @default(8)
+  inventory  Json?
 
   forayDef forayDef[]
   forayAtk forayAtk[]
