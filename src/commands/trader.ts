@@ -34,13 +34,6 @@ const ITEM_CODES: Record<string, string> = {
   "supreme shard": "89",
 };
 
-// Item weight by code (default 1); caravan capacity is in weight units.
-const WEIGHTS: Record<string, number> = {
-  "08": 2, "10": 2, "11": 2, "12": 2, "15": 2, "16": 2, "17": 2, "18": 2,
-  "19": 2, "25": 3, "26": 3, "27": 2, "28": 2, "29": 3, "30": 3, "32": 2,
-  "33": 2, "34": 2, "36": 2, "37": 3, "38": 3, "82": 2, "83": 2, "84": 2,
-  "85": 8, "86": 3, "87": 3, "88": 3, "89": 3,
-};
 
 type Counts = Record<string, number>;
 type Listing = { qty: number; rm: string };
@@ -140,18 +133,13 @@ function suggest(inv: Inv, cap: number): string {
     .sort((a, b) => b[1] - a[1]);
   if (items.length === 0) return `Trader (cap ${cap}): no sellable items known.`;
 
-  // Most items that fit: min(qty, cap / weight)
-  const fit = (k: string, v: number) =>
-    Math.min(v, Math.floor(cap / (WEIGHTS[codeOf(k)!] ?? 1)));
-  items.sort((a, b) => fit(b[0], b[1]) - fit(a[0], a[1]));
   const [name, qty] = items[0];
-  const sell = fit(name, qty);
+  const sell = Math.min(qty, cap);
   const listing = inv.exchange?.[name];
   const out = [`🐫 Trader cap ${cap} → sell ${name} ×${sell}`];
   if (listing) out.push(`1. Cancel listing: ${listing.rm}`);
   out.push(`${listing ? "2. " : ""}/sc_${codeOf(name)}_${sell}`);
-  const used = sell * (WEIGHTS[codeOf(name)!] ?? 1);
-  if (used < cap) out.push(`(${cap - used} capacity unused)`);
+  if (qty < cap) out.push(`(only ${qty}, ${cap - qty} capacity unused)`);
   const alt = items.slice(1, 4).map(([k, v]) => `${k} ${v}`).join(", ");
   if (alt) out.push(`Next: ${alt}`);
   return out.join("\n");
