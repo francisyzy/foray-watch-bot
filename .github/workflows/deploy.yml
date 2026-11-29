@@ -38,7 +38,7 @@ jobs:
         run: npm prune --production
 
       - name: Serverless
-        uses: serverless/github-action@master
+        uses: serverless/github-action@189dd6854a3b12ecff4a02c49351779f919933ca # v3.2.0 (Serverless 3.x)
         with:
           args: -c "serverless plugin install --name serverless-plugin-reducer && serverless deploy --verbose"
           entrypoint: /bin/sh
