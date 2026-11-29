@@ -29,7 +29,7 @@ const record = () => {
         user.telegramId,
         forwardText ?? "",
       );
-      if (traderReply) return ctx.reply(traderReply);
+      if (traderReply) return ctx.replyWithHTML(traderReply);
 
       if (
         forwardText.includes("oн безнаказанно ограбил") ||

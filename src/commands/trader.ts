@@ -145,7 +145,7 @@ function suggest(inv: Inv, cap: number): string {
     const sell = Math.min(p.total, cap);
     const name = p.name.replace(/\b\w/g, (c) => c.toUpperCase());
     out.push(
-      `${i + 1}. /sc_${codeOf(p.name)}_${sell} ${name}` +
+      `${i + 1}. <code>/sc_${codeOf(p.name)}_${sell}</code> ${name}` +
         (p.cancel ? ` (cancel ${name} listing first)` : "") +
         (sell < cap ? ` (only ${sell})` : ""),
     );
