@@ -5,6 +5,7 @@ import { extractNumbers } from "../utils/extractNumbers";
 import { sameForay } from "../utils/dateCompare";
 import { formatDistanceStrict } from "date-fns";
 import { dateFormat } from "../utils/messageHandler";
+import { handleTraderForward } from "./trader";
 
 const prisma = new PrismaClient();
 //record forwarded messages commands
@@ -23,6 +24,12 @@ const record = () => {
           name: ctx.from.first_name,
         },
       });
+
+      const traderReply = await handleTraderForward(
+        user.telegramId,
+        forwardText ?? "",
+      );
+      if (traderReply) return ctx.reply(traderReply);
 
       if (
         forwardText.includes("oн безнаказанно ограбил") ||
