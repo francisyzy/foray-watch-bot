@@ -117,30 +117,38 @@ function suggest(inv: Inv, cap: number): string {
   if (!inv.stock && !inv.alchemy && !inv.exchange) {
     return "Trader! Forward your /stock, ⚗️Alchemy and /exchange first so I can pick items.";
   }
-  // Combine inventory, assuming exchange listings get cancelled
-  const total: Counts = {};
-  const add = (c?: Counts) => {
-    for (const [k, v] of Object.entries(c ?? {})) total[k] = (total[k] ?? 0) + v;
-  };
-  add(inv.stock);
-  add(inv.alchemy);
-  for (const [k, l] of Object.entries(inv.exchange ?? {})) {
-    total[k] = (total[k] ?? 0) + l.qty;
-  }
   const codeOf = (k: string) => inv.codes?.[k] ?? ITEM_CODES[k];
-  const items = Object.entries(total)
-    .filter(([k, v]) => v > 0 && codeOf(k))
-    .sort((a, b) => b[1] - a[1]);
-  if (items.length === 0) return `Trader (cap ${cap}): no sellable items known.`;
+  const inHand: Counts = {};
+  for (const c of [inv.stock, inv.alchemy]) {
+    for (const [k, v] of Object.entries(c ?? {})) inHand[k] = (inHand[k] ?? 0) + v;
+  }
+  const listed = (k: string) => inv.exchange?.[k]?.qty ?? 0;
+  const names = [...new Set([...Object.keys(inHand), ...Object.keys(inv.exchange ?? {})])]
+    .filter((k) => codeOf(k));
 
-  const [name, qty] = items[0];
-  const sell = Math.min(qty, cap);
-  const listing = inv.exchange?.[name];
-  const out = [`🐫 Trader cap ${cap} → sell ${name} ×${sell}`];
-  if (listing) out.push(`1. Cancel listing: ${listing.rm}`);
-  out.push(`${listing ? "2. " : ""}/sc_${codeOf(name)}_${sell}`);
-  if (qty < cap) out.push(`(only ${qty}, ${cap - qty} capacity unused)`);
-  const alt = items.slice(1, 4).map(([k, v]) => `${k} ${v}`).join(", ");
-  if (alt) out.push(`Next: ${alt}`);
+  type Pick = { name: string; total: number; cancel: boolean; rank: number[] };
+  const picks: Pick[] = names.map((name) => {
+    const hand = inHand[name] ?? 0;
+    const total = hand + listed(name);
+    // 0: already in hand, no cancel; 1: listing covers cap (closest above first);
+    // 2: fallback, largest total first
+    if (hand >= cap) return { name, total: hand, cancel: false, rank: [0, hand] };
+    if (listed(name) && total >= cap) return { name, total, cancel: true, rank: [1, total] };
+    return { name, total, cancel: listed(name) > 0, rank: [2, -total] };
+  });
+  picks.sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1]);
+  const top = picks.filter((p) => p.total > 0).slice(0, 3);
+  if (top.length === 0) return `Trader (cap ${cap}): no sellable items known.`;
+
+  const out = [`🐫 Trader cap ${cap}`];
+  top.forEach((p, i) => {
+    const sell = Math.min(p.total, cap);
+    const name = p.name.replace(/\b\w/g, (c) => c.toUpperCase());
+    out.push(
+      `${i + 1}. /sc_${codeOf(p.name)}_${sell} ${name}` +
+        (p.cancel ? ` (cancel ${name} listing first)` : "") +
+        (sell < cap ? ` (only ${sell})` : ""),
+    );
+  });
   return out.join("\n");
 }
