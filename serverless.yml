@@ -25,6 +25,8 @@ provider:
 functions:
   hello:
     handler: handler.hello
+    # One warm container so in-memory trader state is shared between forwards
+    reservedConcurrency: 1
     events:
       - http:
           path: webhook

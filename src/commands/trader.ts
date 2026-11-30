@@ -1,6 +1,3 @@
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
 
 // Chat Wars item codes (used for /sc_{code}_{qty}). Learned codes from
 // forwarded /t messages override these.
@@ -38,6 +35,7 @@ const ITEM_CODES: Record<string, string> = {
 type Counts = Record<string, number>;
 type Listing = { qty: number; rm: string };
 type Inv = {
+  cap?: number;
   stock?: Counts;
   alchemy?: Counts;
   exchange?: Record<string, Listing>;
@@ -64,16 +62,18 @@ function parseExchange(text: string): Record<string, Listing> {
   return out;
 }
 
+// In-memory only (no DB). Lost on cold start / after TTL, so forward
+// stock, alchemy, exchange and the trader offer within a few minutes.
+const TTL_MS = 15 * 60 * 1000;
+const sessions = new Map<number, { inv: Inv; at: number }>();
+
 async function load(id: number): Promise<Inv> {
-  const u = await prisma.user.findUnique({ where: { telegramId: id } });
-  return ((u?.inventory as Inv) ?? {}) as Inv;
+  const s = sessions.get(id);
+  return s && Date.now() - s.at < TTL_MS ? s.inv : {};
 }
 
 async function save(id: number, inv: Inv) {
-  await prisma.user.update({
-    where: { telegramId: id },
-    data: { inventory: inv as any },
-  });
+  sessions.set(id, { inv, at: Date.now() });
 }
 
 /** Returns a reply string if the forwarded text was handled, else null. */
@@ -85,20 +85,20 @@ export async function handleTraderForward(
     const inv = await load(id);
     inv.stock = parseCounts(text);
     await save(id, inv);
-    return `📦 Stock saved (${Object.keys(inv.stock).length} items)`;
+    return withSuggest(inv, `📦 Stock saved (${Object.keys(inv.stock).length} items)`);
   }
   if (text.includes("Your deals (") && text.includes("/rm_")) {
     const inv = await load(id);
     inv.exchange = parseExchange(text);
     await save(id, inv);
-    return `⚖️ Exchange saved (${Object.keys(inv.exchange).length} listings, treated as cancelled)`;
+    return withSuggest(inv, `⚖️ Exchange saved (${Object.keys(inv.exchange).length} listings, treated as cancelled)`);
   }
   const tMatch = text.match(/^(.+) offers now:[\s\S]*\/wtb_(\w+?)(?:_|\s|$)/);
   if (tMatch) {
     const inv = await load(id);
     inv.codes = { ...inv.codes, [key(tMatch[1])]: tMatch[2] };
     await save(id, inv);
-    return `Code saved: ${tMatch[1]} = ${tMatch[2]}`;
+    return withSuggest(inv, `Code saved: ${tMatch[1]} = ${tMatch[2]}`);
   }
   // Alchemy list: every non-empty line is "Name (n)"
   const lines = text.split("\n").filter((l) => l.trim());
@@ -106,16 +106,26 @@ export async function handleTraderForward(
     const inv = await load(id);
     inv.alchemy = parseCounts(text);
     await save(id, inv);
-    return `⚗️ Alchemy saved (${Object.keys(inv.alchemy).length} items)`;
+    return withSuggest(inv, `⚗️ Alchemy saved (${Object.keys(inv.alchemy).length} items)`);
   }
   const offer = text.match(/local trader offered you a deal[\s\S]*?carry (\d+)/);
-  if (offer) return suggest(await load(id), Number(offer[1]));
+  if (offer) {
+    const inv = await load(id);
+    inv.cap = Number(offer[1]);
+    await save(id, inv);
+    return suggest(inv, inv.cap);
+  }
   return null;
+}
+
+// If a trader offer is pending, refresh the suggestion after each forward
+function withSuggest(inv: Inv, msg: string): string {
+  return inv.cap ? `${msg}\n\n${suggest(inv, inv.cap)}` : msg;
 }
 
 function suggest(inv: Inv, cap: number): string {
   if (!inv.stock && !inv.alchemy && !inv.exchange) {
-    return "Trader! Forward your /stock, ⚗️Alchemy and /exchange first so I can pick items.";
+    return "🐫 Trader noted. Forward /stock, ⚗️Alchemy and /exchange (within 15 min) and I'll suggest items.";
   }
   const codeOf = (k: string) => inv.codes?.[k] ?? ITEM_CODES[k];
   const inHand: Counts = {};
